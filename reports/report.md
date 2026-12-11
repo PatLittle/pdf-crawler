@@ -1,19 +1,20 @@
 # PDF Accessibility Scan Report
 
-Generated: 2026-12-06T00:36:11.880427+00:00
+Generated: 2026-12-11T23:00:33.600780+00:00
 
 ## Summary
 
 | Metric | Count |
 |--------|-------|
-| Total files tracked | 32477 |
-| Analysed | 7077 |
+| URLs crawled | 75 |
+| Total files tracked | 32479 |
+| Analysed | 7079 |
 | Pending analysis | 19352 |
 | Errors during analysis | 6048 |
 | Accessible | 2167 |
-| Issues found | 4910 |
+| Issues found | 4912 |
 | Totally inaccessible subset | 324 |
-| Broken / unreadable | 32 |
+| Broken / unreadable | 34 |
 | Exempt (pre-2018) | 1571 |
 
 ## Files per Site
@@ -76,6 +77,7 @@ Generated: 2026-12-06T00:36:11.880427+00:00
 | nsf.gov | 1972 |
 | nwboces.org | 21 |
 | ontario.ca | 51 |
+| open.canada.ca | 2 |
 | oregon.gov | 2178 |
 | pa.gov | 736 |
 | pca.state.mn.us | 211 |
@@ -7194,6 +7196,8 @@ Annual Report | VT Office for Equity & Accessibility | {'Office for Equity & Acc
 | [10-21-24-puab-notice-of-meeting-cancellation.pdf](https://media-002-us.cdn.govstack.com/torcnm-002-us/media/l01byoxz/10-21-24-puab-notice-of-meeting-cancellation.pdf) | torcnm.gov *(ext: media-002-us.cdn.govstack.com)* | 2024-10-17 | — | — | — | — | ✅ Pass | ✅ Pass | ✅ Pass | ✅ Pass | ✅ Pass | ✅ Pass | ✅ Pass | ✅ Pass | NotApplicable | NotApplicable | NotApplicable | ✅ Pass | Warn | NotApplicable | NotApplicable | ❌ Fail | 1 | 133.3 KB | — | — |
 | [10-22-25-cc-agenda-packet.pdf](https://media-002-us.cdn.govstack.com/torcnm-002-us/media/lwmbllax/10-22-25-cc-agenda-packet.pdf?t=202510301416030) | torcnm.gov *(ext: media-002-us.cdn.govstack.com)* | 2025-10-21 | — | — | — | — | ❌ Fail | ❌ Fail | ✅ Pass | ✅ Pass | ❌ Fail | ❌ Fail | ✅ Pass | ❌ Fail | NotApplicable | NotApplicable | ✅ Pass | ❌ Fail | ✅ Pass | ✅ Pass | ❌ Fail | ❌ Fail | 148 | 22.3 MB | — | — |
 | [10-22-25-cc-agenda.pdf](https://media-002-us.cdn.govstack.com/torcnm-002-us/media/qjhjddh4/10-22-25-cc-agenda.pdf?t=202510301413160) | torcnm.gov *(ext: media-002-us.cdn.govstack.com)* | 2025-10-17 | — | — | — | — | ❌ Fail | ✅ Pass | ✅ Pass | ✅ Pass | ❌ Fail | ✅ Pass | ✅ Pass | ✅ Pass | NotApplicable | NotApplicable | ✅ Pass | ❌ Fail | Warn | ✅ Pass | NotApplicable | ❌ Fail | 2 | 262.2 KB | — | — |
+| [cyclops_aia-en_dec-1-2026.pdf](https://open.canada.ca/data/dataset/66f2c282-d34a-4f06-96cd-0fcb6e8b91cc/resource/0ce64b65-0040-45e6-aec1-b29e6a74857f/download/cyclops_aia-en_dec-1-2026.pdf) | open.canada.ca | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | ❌ Fail | None | 244 B | — | — |
+| [cyclops_aia-fr_dec-1-2026.pdf](https://open.canada.ca/data/dataset/66f2c282-d34a-4f06-96cd-0fcb6e8b91cc/resource/d647df70-3456-43a2-80a7-b68c0a37f7ea/download/cyclops_aia-fr_dec-1-2026.pdf) | open.canada.ca | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | ❌ Fail | None | 244 B | — | — |
 
 ## Files with Errors or Notes
 
@@ -73724,3 +73728,15 @@ Annual Report | VT Office for Equity & Accessibility | {'Office for Equity & Acc
 - **URL**: https://media-002-us.cdn.govstack.com/torcnm-002-us/media/qjhjddh4/10-22-25-cc-agenda.pdf?t=202510301413160
 - **Status**: analysed
 - title, fonts:/BSWODR+TimesNewRomanPSMT, /VJUEXD+Cambria-Bold, /PASURP+Cambria, /FGSMHJ+TimesNewRomanPS-BoldItalicMT, /YQIWNX+TimesNewRomanPS-BoldMT, /ZXQCBV+TimesNewRomanPS-ItalicMT, /HJRYJF+ArialMT, /USDYJF+SymbolMTfigures-alt, headings-none, 
+
+### cyclops_aia-en_dec-1-2026.pdf
+
+- **URL**: https://open.canada.ca/data/dataset/66f2c282-d34a-4f06-96cd-0fcb6e8b91cc/resource/0ce64b65-0040-45e6-aec1-b29e6a74857f/download/cyclops_aia-en_dec-1-2026.pdf
+- **Status**: analysed
+- PdfError: crawled_files/open.canada.ca/cyclops_aia-en_dec-1-2026.pdf: unable to find trailer dictionary while recovering damaged file
+
+### cyclops_aia-fr_dec-1-2026.pdf
+
+- **URL**: https://open.canada.ca/data/dataset/66f2c282-d34a-4f06-96cd-0fcb6e8b91cc/resource/d647df70-3456-43a2-80a7-b68c0a37f7ea/download/cyclops_aia-fr_dec-1-2026.pdf
+- **Status**: analysed
+- PdfError: crawled_files/open.canada.ca/cyclops_aia-fr_dec-1-2026.pdf: unable to find trailer dictionary while recovering damaged file

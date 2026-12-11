@@ -1034571,3 +1034571,37 @@
       analysed_at: null
   notes: 'Full site scan — re-scan for a before/after comparison with #305'
   link_text: The McDaniel Free Press, 2004
+- url: https://open.canada.ca/data/dataset/66f2c282-d34a-4f06-96cd-0fcb6e8b91cc/resource/0ce64b65-0040-45e6-aec1-b29e6a74857f/download/cyclops_aia-en_dec-1-2026.pdf
+  md5: a0bd2a9211e021137d7084d4f929ab5a
+  file_hash: 369428b3036a7b14b7fdad258730d58fd05509c4532819f525f50e008668251a
+  file_size_bytes: 244
+  filename: cyclops_aia-en_dec-1-2026.pdf
+  site: open.canada.ca
+  crawled_at: '2026-12-11T22:54:34.519685+00:00'
+  status: pending
+  report: null
+  errors: []
+  analyses:
+    original:
+      status: pending
+      report: null
+      errors: []
+      analysed_at: null
+  link_text: Download
+- url: https://open.canada.ca/data/dataset/66f2c282-d34a-4f06-96cd-0fcb6e8b91cc/resource/d647df70-3456-43a2-80a7-b68c0a37f7ea/download/cyclops_aia-fr_dec-1-2026.pdf
+  md5: f6efb2486a42c964e6d29a2c1e111a1b
+  file_hash: f713604e3607332b0a49800c80aee9191df79d9a32fcd64c3e30659824e773ae
+  file_size_bytes: 244
+  filename: cyclops_aia-fr_dec-1-2026.pdf
+  site: open.canada.ca
+  crawled_at: '2026-12-11T22:54:34.525313+00:00'
+  status: pending
+  report: null
+  errors: []
+  analyses:
+    original:
+      status: pending
+      report: null
+      errors: []
+      analysed_at: null
+  link_text: Download

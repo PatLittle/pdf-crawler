@@ -1,0 +1,537 @@
+From e0de43e7e72a04aed6978601f770f083ebb46184 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Fri, 11 Dec 2026 22:07:26 -0500
+Subject: [PATCH] Support PDF download URL templates and preserve redirect
+ source URLs
+
+Add optional URL filtering to crawl requests and download fallbacks. Preserve stable source links when downloads redirect to signed storage URLs.
+
+Validation: 610 pytest tests passed; live Open Canada redirect download verified. Sustainability: improves through optional download filtering. Accessibility: no form or PDF check changes. AI assistance: Codex (OpenAI).
+---
+ .github/workflows/crawl.yml | 15 ++++++
+ README.md                   | 37 ++++++++++++++
+ scripts/crawl.py            | 35 ++++++++++++--
+ scripts/pdf_spider.py       | 27 +++++++++--
+ scripts/url_patterns.py     | 39 +++++++++++++++
+ tests/test_url_patterns.py  | 96 +++++++++++++++++++++++++++++++++++++
+ 6 files changed, 241 insertions(+), 8 deletions(-)
+ create mode 100644 scripts/url_patterns.py
+ create mode 100644 tests/test_url_patterns.py
+
+diff --git a/.github/workflows/crawl.yml b/.github/workflows/crawl.yml
+index 3d2b10e..1c6bd02 100644
+--- a/.github/workflows/crawl.yml
++++ b/.github/workflows/crawl.yml
+@@ -7,6 +7,11 @@ on:
+         description: "Full URL of the site to crawl (e.g. https://example.com)"
+         required: true
+         type: string
++      pdf_url_pattern:
++        description: "Optional download URL template using {uuid} and {file}"
++        required: false
++        default: ""
++        type: string
+       timeout:
+         description: "Maximum crawl time in seconds (default: 3600)"
+         required: false
+@@ -71,6 +76,7 @@ jobs:
+         # avoid shell-injection from untrusted issue title / body content.
+         env:
+           EVENT_NAME: ${{ github.event_name }}
++          DISPATCH_PDF_URL_PATTERN: ${{ github.event.inputs.pdf_url_pattern }}
+           DISPATCH_URL: ${{ github.event.inputs.site_url }}
+           DISPATCH_TIMEOUT: ${{ github.event.inputs.timeout }}
+           DISPATCH_MAX_PAGES: ${{ github.event.inputs.max_pages }}
+@@ -128,6 +134,13 @@ jobs:
+             echo "https://${domain}"
+           }
+ 
++          # Keep the optional URL template on one line in GITHUB_OUTPUT.
++          PDF_URL_PATTERN=$(printf '%s' "$DISPATCH_PDF_URL_PATTERN" | tr -d '\r\n')
++          if [ "$EVENT_NAME" = "issues" ]; then
++            PDF_URL_PATTERN=$(printf '%s\n' "$ISSUE_BODY" | sed -nE 's/^PDF URL pattern:[[:space:]]*(.*)/\1/p' | head -1 | tr -d '\r')
++          fi
++          echo "pdf_url_pattern=$PDF_URL_PATTERN" >> "$GITHUB_OUTPUT"
++
+           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+             echo "url=$DISPATCH_URL"            >> "$GITHUB_OUTPUT"
+             echo "timeout=$DISPATCH_TIMEOUT"    >> "$GITHUB_OUTPUT"
+@@ -409,6 +422,7 @@ jobs:
+           CRAWL_MAX_PAGES: ${{ steps.params.outputs.max_pages }}
+           CRAWL_MAX_PDFS: ${{ steps.params.outputs.max_pdfs }}
+           CRAWL_NOTES: ${{ steps.params.outputs.notes }}
++          PDF_URL_PATTERN: ${{ steps.params.outputs.pdf_url_pattern }}
+         run: |
+           NOTES_ARGS=()
+           if [ -n "$CRAWL_NOTES" ]; then
+@@ -420,6 +434,7 @@ jobs:
+           fi
+           python scripts/crawl.py \
+             --url "$CRAWL_URL" \
++            --pdf-url-pattern "$PDF_URL_PATTERN" \
+             --manifest reports/manifest.yaml \
+             --output-dir crawled_files \
+             --report-dir reports \
+diff --git a/README.md b/README.md
+index 0d1daa3..2f240fd 100644
+--- a/README.md
++++ b/README.md
+@@ -417,6 +417,42 @@ pdf-crawler/
+ 
+ ---
+ 
++## Filtering Open Canada PDF downloads
++
++Keep the seed URL as a page to crawl (for example, an Open Canada dataset page).
++Set the optional **pdf_url_pattern** input in the **1 - Crawl Site for PDFs**
++workflow to:
++
++```text
++https://open.canada.ca/data/dataset/{uuid}/resource/{uuid}/download/{file}.pdf
++```
++
++For issue-triggered scans, include this single line in the issue body:
++
++```text
++PDF URL pattern: https://open.canada.ca/data/dataset/{uuid}/resource/{uuid}/download/{file}.pdf
++```
++
++Or run locally:
++
++```bash
++python scripts/crawl.py --url https://open.canada.ca/data/en/dataset/e6406c06-67e2-4e5f-b9a9-963791de3185 \
++  --pdf-url-pattern 'https://open.canada.ca/data/dataset/{uuid}/resource/{uuid}/download/{file}.pdf'
++```
++
++`{uuid}` matches a UUID and `{file}` matches a nonempty filename within one
++path segment. Literal text must match; matching is case insensitive and ignores
++query strings and fragments. Omit the pattern to download all discovered PDFs.
++The pattern filters downloads in the spider, sitemap and search fallbacks;
++it does not restrict navigation between pages. URLs must be discovered from
++links or fallbacks: the template does not enumerate dataset or resource UUIDs.
++
++Matching download links follow HTTP redirects, including redirects to Azure
++Blob Storage with signed query strings. Reports retain the original stable
++download URL so links continue to work after the temporary storage token expires.
++The example pattern matches the unlocalized `/data/dataset/` path; use
++`/data/en/dataset/` or `/data/fr/dataset/` in the pattern if your links use those paths.
++
+ ## AI Disclosure
+ 
+ This section documents all AI tools used in this project.  Transparency about
+@@ -430,6 +466,7 @@ to have been applied to this repository:
+ 
+ | LLM / tool | Provider | Used for |
+ |------------|----------|----------|
++| Codex (GPT-6) | OpenAI | PDF download URL templates, stable redirect source URLs, and regression tests |
+ | GitHub Copilot (GPT-4-class) | GitHub / OpenAI | Code suggestions, CI workflow improvements, PR support |
+ | GPT-4-class models via Copilot Chat | GitHub / OpenAI | Content drafting, structural editing, documentation |
+ | Claude (Anthropic) | Anthropic via GitHub Copilot Coding Agent | Automated issue resolution and code changes via the GitHub Copilot coding agent |
+diff --git a/scripts/crawl.py b/scripts/crawl.py
+index b7de1f9..27fbd84 100644
+--- a/scripts/crawl.py
++++ b/scripts/crawl.py
+@@ -32,6 +32,7 @@ from urllib.error import HTTPError, URLError
+ sys.path.insert(0, str(Path(__file__).parent))
+ 
+ from manifest import load_manifest, save_manifest, upsert_entry
++from url_patterns import compile_pdf_url_pattern, matches_pdf_url
+ 
+ # Ordered list of protocol prefixes to probe when a bare domain is supplied.
+ _URL_PREFIXES = [
+@@ -495,6 +496,7 @@ def fetch_sitemap_pdfs(
+     output_dir: str,
+     max_pdfs: int,
+     timeout: int = 3600,
++    pdf_url_pattern: str = "",
+ ) -> int:
+     """Download PDFs listed in the site's sitemap.xml.
+ 
+@@ -510,6 +512,7 @@ def fetch_sitemap_pdfs(
+             output directory).
+         output_dir: Directory where downloaded files are saved.
+         max_pdfs: Maximum number of PDFs to download.
++        pdf_url_pattern: Optional stable download URL template.
+         timeout: Upper bound (in seconds) used to derive the per-request HTTP
+             timeout: each individual HTTP request is capped at
+             ``min(timeout, 60)`` seconds.  There is no enforced wall-clock
+@@ -545,6 +548,8 @@ def fetch_sitemap_pdfs(
+         print("  No PDFs found in sitemap.")
+         return 0
+ 
++    compiled_pattern = compile_pdf_url_pattern(pdf_url_pattern)
++    pdf_urls = [u for u in pdf_urls if matches_pdf_url(u, compiled_pattern)]
+     total = len(pdf_urls)
+     limited = pdf_urls[:max_pdfs]
+     if total > max_pdfs:
+@@ -773,6 +778,7 @@ def fetch_duckduckgo_pdfs(
+     max_pdfs: int,
+     timeout: int = 3600,
+     discovered_urls_out: list | None = None,
++    pdf_url_pattern: str = "",
+ ) -> int:
+     """Download PDFs discovered via DuckDuckGo site-scoped search results.
+ 
+@@ -780,6 +786,7 @@ def fetch_duckduckgo_pdfs(
+         url: Seed URL of the site to search for PDFs.
+         output_dir: Directory where downloaded files are saved.
+         max_pdfs: Maximum number of PDFs to download.
++        pdf_url_pattern: Optional stable download URL template.
+         timeout: Upper bound (in seconds) on individual HTTP request time.
+         discovered_urls_out: Optional list to extend with every PDF URL
+             discovered in search results, regardless of whether the download
+@@ -804,6 +811,8 @@ def fetch_duckduckgo_pdfs(
+     if discovered_urls_out is not None:
+         discovered_urls_out.extend(pdf_urls)
+ 
++    compiled_pattern = compile_pdf_url_pattern(pdf_url_pattern)
++    pdf_urls = [u for u in pdf_urls if matches_pdf_url(u, compiled_pattern)]
+     total = len(pdf_urls)
+     limited = pdf_urls[:max_pdfs]
+     if total > max_pdfs:
+@@ -887,6 +896,7 @@ def fetch_google_pdfs(
+     max_pdfs: int,
+     timeout: int = 3600,
+     discovered_urls_out: list | None = None,
++    pdf_url_pattern: str = "",
+ ) -> int:
+     """Download PDFs discovered via Google site-scoped search results.
+ 
+@@ -894,6 +904,7 @@ def fetch_google_pdfs(
+         url: Seed URL of the site to search for PDFs.
+         output_dir: Directory where downloaded files are saved.
+         max_pdfs: Maximum number of PDFs to download.
++        pdf_url_pattern: Optional stable download URL template.
+         timeout: Upper bound (in seconds) on individual HTTP request time.
+         discovered_urls_out: Optional list to extend with every PDF URL
+             discovered in search results, regardless of whether the download
+@@ -918,6 +929,8 @@ def fetch_google_pdfs(
+     if discovered_urls_out is not None:
+         discovered_urls_out.extend(pdf_urls)
+ 
++    compiled_pattern = compile_pdf_url_pattern(pdf_url_pattern)
++    pdf_urls = [u for u in pdf_urls if matches_pdf_url(u, compiled_pattern)]
+     total = len(pdf_urls)
+     limited = pdf_urls[:max_pdfs]
+     if total > max_pdfs:
+@@ -1002,6 +1015,7 @@ def run_scrapy(
+     spider_path: str,
+     max_pages: int = 2500,
+     log_path: str = "scrapy.log",
++    pdf_url_pattern: str = "",
+ ) -> None:
+     """Invoke Scrapy as a subprocess with an optional wall-clock timeout.
+ 
+@@ -1013,6 +1027,7 @@ def run_scrapy(
+         max_pages: Maximum number of pages (URLs) to crawl before stopping.
+             Passed to Scrapy via the ``CLOSESPIDER_PAGECOUNT`` setting.
+             Defaults to 2500.
++        pdf_url_pattern: Optional stable download URL template.
+         log_path: Path to write the Scrapy log file.  Defaults to
+             ``scrapy.log`` in the current working directory.
+     """
+@@ -1024,6 +1039,8 @@ def run_scrapy(
+         "-s", f"CLOSESPIDER_PAGECOUNT={max_pages}",
+         "--logfile", log_path,
+     ]
++    if pdf_url_pattern:
++        cmd.extend(["-a", f"pdf_url_pattern={pdf_url_pattern}"])
+     print(f"Running: {' '.join(cmd)}")
+     failed = False
+     try:
+@@ -1274,7 +1291,16 @@ def main() -> None:
+             "in the manifest (default: original)."
+         ),
+     )
++    parser.add_argument(
++        "--pdf-url-pattern", default="",
++        help="Download URL template with {uuid} and {file} placeholders (optional)",
++    )
+     args = parser.parse_args()
++    try:
++        compile_pdf_url_pattern(args.pdf_url_pattern)
++    except ValueError as exc:
++        parser.error(str(exc))
++    pattern_args = {"pdf_url_pattern": args.pdf_url_pattern} if args.pdf_url_pattern else {}
+ 
+     # Ensure output and reports directories exist
+     Path(args.output_dir).mkdir(parents=True, exist_ok=True)
+@@ -1301,7 +1327,7 @@ def main() -> None:
+         print(f"Skipping crawl for {url} – updating manifest from existing files only.")
+     else:
+         print(f"Crawling {url} (timeout: {args.timeout}s, max pages: {args.max_pages})…")
+-        run_scrapy(url, args.output_dir, args.timeout, args.spider, args.max_pages, log_path)
++        run_scrapy(url, args.output_dir, args.timeout, args.spider, args.max_pages, log_path, **pattern_args)
+ 
+     print("Updating manifest…")
+     update_manifest(
+@@ -1345,7 +1371,7 @@ def main() -> None:
+                 "Checking sitemap.xml for PDF links…"
+             )
+             sitemap_fetched = fetch_sitemap_pdfs(
+-                url, args.output_dir, args.max_pdfs, args.timeout
++                url, args.output_dir, args.max_pdfs, args.timeout, **pattern_args
+             )
+             if sitemap_fetched > 0:
+                 print(
+@@ -1367,7 +1393,7 @@ def main() -> None:
+                 )
+                 duckduckgo_fetched = fetch_duckduckgo_pdfs(
+                     url, args.output_dir, args.max_pdfs, args.timeout,
+-                    discovered_urls_out=_search_discovered,
++                    discovered_urls_out=_search_discovered, **pattern_args,
+                 )
+                 if duckduckgo_fetched > 0:
+                     print(
+@@ -1389,7 +1415,7 @@ def main() -> None:
+                     )
+                     google_fetched = fetch_google_pdfs(
+                         url, args.output_dir, args.max_pdfs, args.timeout,
+-                        discovered_urls_out=_search_discovered,
++                        discovered_urls_out=_search_discovered, **pattern_args,
+                     )
+                     if google_fetched > 0:
+                         print(
+@@ -1421,6 +1447,7 @@ def main() -> None:
+                     args.spider,
+                     args.max_pages,
+                     log_path,
++                    **pattern_args,
+                 )
+                 update_manifest(
+                     broader_url,
+diff --git a/scripts/pdf_spider.py b/scripts/pdf_spider.py
+index 8c897be..c2283d6 100644
+--- a/scripts/pdf_spider.py
++++ b/scripts/pdf_spider.py
+@@ -24,6 +24,8 @@ import os
+ import itertools
+ from scrapy.http import Request
+ 
++from url_patterns import compile_pdf_url_pattern, matches_pdf_url
++
+ # Pool of modern browser User-Agent strings to rotate across requests.
+ # Rotating across different browsers (Chrome, Firefox, Edge, Safari) and
+ # platforms (Windows, macOS) reduces the chance of being fingerprinted or
+@@ -70,6 +72,7 @@ USER_AGENTS = [
+ 
+ class PdfA11ySpider(scrapy.Spider):
+     name = "pdf_a11y_crawler"
++    pdf_url_pattern = None
+     custom_settings = {
+         "DOWNLOAD_DELAY": 1,
+         # Randomize the actual delay to between 0.5× and 1.5× the base
+@@ -106,8 +109,9 @@ class PdfA11ySpider(scrapy.Spider):
+         ".pdf",
+     }
+ 
+-    def __init__(self, url=None, output_dir="crawled_files", *args, **kwargs):
++    def __init__(self, url=None, output_dir="crawled_files", pdf_url_pattern="", *args, **kwargs):
+         super().__init__(*args, **kwargs)
++        self.pdf_url_pattern = compile_pdf_url_pattern(pdf_url_pattern)
+         self.url = url
+         self.output_dir = output_dir
+         self.parsed_url = urllib.parse.urlparse(url)
+@@ -221,6 +225,8 @@ class PdfA11ySpider(scrapy.Spider):
+                 continue
+ 
+             if self._has_download_extension(path):
++                if not matches_pdf_url(full_link, self.pdf_url_pattern):
++                    continue
+                 self.logger.info("Downloading: %s", full_link)
+                 print(f"  Found for download: {full_link}", flush=True)
+                 yield Request(
+@@ -266,11 +272,24 @@ class PdfA11ySpider(scrapy.Spider):
+                     )
+ 
+     def save_pdf(self, response, referer="", link_text=""):
++        # Scrapy follows redirects across storage domains. Keep the stable
++        # source URL for matching, filenames and reports, never an expiring SAS URL.
++        source_url = response.url
++        if isinstance(response.request, Request):
++            redirects = response.meta.get("redirect_urls", [])
++            if redirects:
++                source_url = redirects[0]
++        if not matches_pdf_url(source_url, self.pdf_url_pattern):
++            return
+         # Use only the URL path component so that query-string parameters
+         # (e.g. ?VersionId=abc123) do not end up embedded in the filename.
+         # Characters such as '?' are rejected by GitHub Actions artifact upload
+         # and are invalid on several file systems (Windows, NTFS).
+-        url_path = urllib.parse.urlparse(response.url).path
++        source_path = urllib.parse.urlparse(source_url).path
++        # Keep existing naming for extensionless/CMS URLs that redirect to a
++        # named PDF; explicit PDF links use their stable source filename.
++        url_path = (source_path if self._has_download_extension(source_path)
++                    else urllib.parse.urlparse(response.url).path)
+         # Strip trailing slashes before extracting the last path segment so
+         # that URLs like /DocumentCenter/View/1234/ use "1234" as the base
+         # rather than an empty string.
+@@ -280,7 +299,7 @@ class PdfA11ySpider(scrapy.Spider):
+         else:
+             # Root path ("/") or empty path: derive a stable name from the URL
+             # to avoid all such PDFs colliding under the same filename.
+-            raw_path = "doc-" + hashlib.md5(response.url.encode()).hexdigest()[:8]
++            raw_path = "doc-" + hashlib.md5(source_url.encode()).hexdigest()[:8]
+         basename, ext = os.path.splitext(os.path.basename(raw_path))
+         # When the URL has no file extension (common on CMS-generated PDF
+         # links such as /DocumentCenter/View/1234/), default to .pdf so the
+@@ -301,7 +320,7 @@ class PdfA11ySpider(scrapy.Spider):
+             fh.write(response.body)
+         # Record the original download URL in memory; the map is persisted to
+         # _url_map.json when the spider closes (see `closed()`).
+-        self._url_maps.setdefault(save_dir, {})[filename] = response.url
++        self._url_maps.setdefault(save_dir, {})[filename] = source_url
+         self._referer_maps.setdefault(save_dir, {})[filename] = referer
+         # Record the anchor text of the link that pointed to this PDF.
+         self._anchor_maps.setdefault(save_dir, {})[filename] = link_text
+diff --git a/scripts/url_patterns.py b/scripts/url_patterns.py
+new file mode 100644
+index 0000000..698cb50
+--- /dev/null
++++ b/scripts/url_patterns.py
+@@ -0,0 +1,39 @@
++"""Match stable PDF download URLs before redirects to temporary storage."""
++
++import re
++from urllib.parse import urlsplit, urlunsplit
++
++
++def compile_pdf_url_pattern(pattern):
++    """Compile a URL template with {uuid} and {file} path placeholders.
++
++    Query strings and fragments do not participate in matching. An empty
++    template allows all PDF URLs, preserving the default crawler behaviour.
++    """
++    if not pattern:
++        return None
++    parsed = urlsplit(pattern)
++    if parsed.scheme not in ("http", "https") or not parsed.netloc:
++        raise ValueError("PDF URL pattern must start with http:// or https://")
++    if parsed.query or parsed.fragment or "{" in parsed.netloc:
++        raise ValueError("PDF URL pattern must contain only a host and path")
++    literal = pattern.replace("{uuid}", "").replace("{file}", "")
++    if "{" in literal or "}" in literal:
++        raise ValueError("PDF URL pattern supports only {uuid} and {file}")
++    expression = re.escape(pattern)
++    expression = expression.replace(
++        re.escape("{uuid}"),
++        r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
++    )
++    expression = expression.replace(re.escape("{file}"), r"[^/]+")
++    return re.compile(expression, re.IGNORECASE)
++
++
++def matches_pdf_url(url, compiled_pattern):
++    """Match the full stable URL, ignoring its query string and fragment."""
++    if compiled_pattern is None:
++        return True
++    parsed = urlsplit(url)
++    return compiled_pattern.fullmatch(
++        urlunsplit((parsed.scheme, parsed.netloc, parsed.path, "", ""))
++    ) is not None
+diff --git a/tests/test_url_patterns.py b/tests/test_url_patterns.py
+new file mode 100644
+index 0000000..0f74acd
+--- /dev/null
++++ b/tests/test_url_patterns.py
+@@ -0,0 +1,96 @@
++"""Download template matching and cross-domain redirect regression tests."""
++import json
++import sys
++from pathlib import Path
++from unittest.mock import patch
++
++import pytest
++from scrapy.http import HtmlResponse, Request, Response
++from scrapy.downloadermiddlewares.redirect import RedirectMiddleware
++from scrapy.crawler import Crawler
++
++sys.path.insert(0, str(Path(__file__).parent.parent / 'scripts'))
++from url_patterns import compile_pdf_url_pattern, matches_pdf_url
++from pdf_spider import PdfA11ySpider
++from crawl import fetch_sitemap_pdfs, fetch_duckduckgo_pdfs, fetch_google_pdfs, run_scrapy
++
++PATTERN = 'https://open.canada.ca/data/dataset/{uuid}/resource/{uuid}/download/{file}.pdf'
++SOURCE = ('https://open.canada.ca/data/dataset/e6406c06-67e2-4e5f-b9a9-963791de3185/'
++          'resource/a61c63b1-2b97-40af-88ee-36f97246f85d/download/e2-356-1999e.pdf')
++STORAGE = ('https://opencanada.blob.core.windows.net/opengovprod/resources/'
++           'a61c63b1-2b97-40af-88ee-36f97246f85d/e2-356-1999e.pdf?sig=test&se=expired')
++
++@pytest.mark.parametrize('url,expected', [
++    (SOURCE, True), (SOURCE.upper(), True), (SOURCE + '?download=1#page=2', True),
++    (STORAGE, False), (SOURCE.replace('e6406c06', 'invalid'), False),
++    (SOURCE.replace('/download/', '/other/'), False),
++    (SOURCE.replace('e2-356-1999e.pdf', 'nested/file.pdf'), False),
++    (SOURCE.replace('e2-356-1999e.pdf', '.pdf'), False),
++    (SOURCE.replace('.pdf', '.docx'), False),
++    (SOURCE.replace('open.canada.ca', 'open.canada.ca.evil.example'), False),
++])
++def test_template_matching(url, expected):
++    assert matches_pdf_url(url, compile_pdf_url_pattern(PATTERN)) is expected
++
++@pytest.mark.parametrize('pattern', ['not-a-url', 'https://example.com/{unknown}.pdf',
++                                    PATTERN + '?sig=abc'])
++def test_invalid_template(pattern):
++    with pytest.raises(ValueError):
++        compile_pdf_url_pattern(pattern)
++
++
++def test_empty_template_preserves_unfiltered_downloads():
++    assert matches_pdf_url(STORAGE, compile_pdf_url_pattern(''))
++
++
++def test_discovery_and_storage_redirect_keep_stable_url(tmp_path):
++    spider = PdfA11ySpider(url='https://open.canada.ca', output_dir=str(tmp_path),
++                          pdf_url_pattern=PATTERN)
++    page_url = 'https://open.canada.ca/data/en/dataset/example'
++    html = (f'<a href="{SOURCE}">Annual report</a>'
++            '<a href="/unrelated.pdf">Other PDF</a>'
++            '<a href="/data/en/dataset/next">Next dataset</a>').encode()
++    page = HtmlResponse(page_url, body=html, encoding='utf-8', request=Request(page_url))
++    requests = list(spider.parse(page))
++    assert [r.url for r in requests] == [SOURCE, 'https://open.canada.ca/data/en/dataset/next']
++    download = requests[0]
++    crawler = Crawler(PdfA11ySpider)
++    crawler.spider = spider
++    middleware = RedirectMiddleware.from_crawler(crawler)
++    redirect = Response(SOURCE, status=302, headers={'Location': STORAGE}, request=download)
++    storage_request = middleware.process_response(download, redirect)
++    assert storage_request.url == STORAGE
++    assert storage_request.callback == spider.save_pdf
++    pdf = b'%PDF-1.4 test bytes'
++    result = Response(STORAGE, body=pdf, request=storage_request)
++    storage_request.callback(result, **storage_request.cb_kwargs)
++    spider.closed('finished')
++    folder = tmp_path / 'open.canada.ca'
++    assert (folder / 'e2-356-1999e.pdf').read_bytes() == pdf
++    assert json.loads((folder / '_url_map.json').read_text()) == {'e2-356-1999e.pdf': SOURCE}
++    assert json.loads((folder / '_referer_map.json').read_text()) == {'e2-356-1999e.pdf': page_url}
++    assert json.loads((folder / '_anchor_map.json').read_text()) == {'e2-356-1999e.pdf': 'Annual report'}
++
++
++@pytest.mark.parametrize('fetcher,collector', [
++    (fetch_sitemap_pdfs, '_collect_sitemap_pdf_urls'),
++    (fetch_duckduckgo_pdfs, '_collect_duckduckgo_pdf_urls'),
++    (fetch_google_pdfs, '_collect_google_pdf_urls'),
++])
++def test_fallback_filters_before_limit_and_downloads_source(tmp_path, fetcher, collector):
++    with patch('crawl.' + collector, return_value=['https://open.canada.ca/other.pdf', SOURCE]), \
++         patch('crawl.urlopen') as opener:
++        opener.return_value.__enter__.return_value.read.return_value = b'%PDF-1.4 data'
++        count = fetcher('https://open.canada.ca', str(tmp_path), max_pdfs=1,
++                        pdf_url_pattern=PATTERN)
++        assert count == 1
++        assert opener.call_args.args[0].full_url == SOURCE
++    mapping = json.loads((tmp_path / 'open.canada.ca' / '_url_map.json').read_text())
++    assert list(mapping.values()) == [SOURCE]
++
++
++def test_run_scrapy_passes_template_as_single_argument(tmp_path):
++    with patch('crawl.subprocess.run') as run:
++        run_scrapy('https://open.canada.ca', str(tmp_path), 60, 'scripts/pdf_spider.py',
++                   pdf_url_pattern=PATTERN)
++    assert 'pdf_url_pattern=' + PATTERN in run.call_args.args[0]
+-- 
+2.56.1
+

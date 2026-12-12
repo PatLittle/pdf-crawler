@@ -4,7 +4,7 @@
     "site": "search.open.canada.ca",
     "crawl_url": "https://search.open.canada.ca/data/?resource_format=PDF%7CPDF%2FA-1%7CGeoPDF%7CPDF%2FUA%7CPDF%2FA-2",
     "run_url": "https://github.com/PatLittle/pdf-crawler/actions/runs/48914202210",
-    "issue_url": "",
+    "issue_url": "https://github.com/PatLittle/pdf-crawler/issues/4#issuecomment-7641496367",
     "archive_file": "2026-12-12_01-40-49-494_search.open.canada.ca.html",
     "total": 0,
     "analysed": 0,

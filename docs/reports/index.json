@@ -1,5 +1,24 @@
 [
   {
+    "date": "2026-12-12T05:38:22.659107+00:00",
+    "site": "open.canada.ca",
+    "crawl_url": "https://open.canada.ca/data/",
+    "run_url": "https://github.com/PatLittle/pdf-crawler/actions/runs/48937125291",
+    "issue_url": "",
+    "archive_file": "2026-12-12_05-38-22-659_open.canada.ca.html",
+    "total": 2,
+    "analysed": 2,
+    "accessible": 0,
+    "analysis_engines": [
+      "original"
+    ],
+    "verapdf": false,
+    "vp_checked_files": 0,
+    "vp_pass_files": 0,
+    "vp_fail_files": 0,
+    "vp_error_files": 0
+  },
+  {
     "date": "2026-12-12T05:19:03.484345+00:00",
     "site": "open.canada.ca",
     "crawl_url": "https://open.canada.ca/data",

@@ -32,6 +32,7 @@ from urllib.error import HTTPError, URLError
 sys.path.insert(0, str(Path(__file__).parent))
 
 from manifest import load_manifest, save_manifest, upsert_entry
+from crawl_exclusions import normalize_exclusions, is_excluded, open_with_exclusions
 from url_patterns import compile_pdf_url_pattern, matches_pdf_url
 
 # Ordered list of protocol prefixes to probe when a bare domain is supplied.
@@ -430,6 +431,7 @@ def _collect_sitemap_pdf_urls(
     sitemap_url: str,
     timeout: int = 15,
     max_child_sitemaps: int = 20,
+    exclude_urls: list | None = None,
 ) -> list:
     """Fetch a sitemap and collect all PDF URLs, including from child sitemaps.
 
@@ -454,7 +456,8 @@ def _collect_sitemap_pdf_urls(
         URLError: When the top-level sitemap cannot be fetched.
     """
     req = Request(sitemap_url, headers=_SPOT_CHECK_HEADERS)
-    with urlopen(req, timeout=timeout) as resp:  # noqa: S310
+    with (open_with_exclusions(req, timeout, exclude_urls)
+          if exclude_urls else urlopen(req, timeout=timeout)) as resp:  # noqa: S310
         content = resp.read()
 
     # Collect PDFs from the top-level document (handles both urlset and
@@ -480,7 +483,8 @@ def _collect_sitemap_pdf_urls(
     for child_url in child_urls[:max_child_sitemaps]:
         try:
             req = Request(child_url, headers=_SPOT_CHECK_HEADERS)
-            with urlopen(req, timeout=timeout) as resp:  # noqa: S310
+            with (open_with_exclusions(req, timeout, exclude_urls)
+                  if exclude_urls else urlopen(req, timeout=timeout)) as resp:  # noqa: S310
                 child_content = resp.read()
             pdf_urls.extend(_extract_pdf_urls_from_sitemap(child_content))
         except (URLError, OSError) as exc:
@@ -497,6 +501,7 @@ def fetch_sitemap_pdfs(
     max_pdfs: int,
     timeout: int = 3600,
     pdf_url_pattern: str = "",
+    exclude_urls: list | None = None,
 ) -> int:
     """Download PDFs listed in the site's sitemap.xml.
 
@@ -531,7 +536,8 @@ def fetch_sitemap_pdfs(
         print(f"Fetching PDF list from sitemap: {sitemap_url}")
         try:
             pdf_urls = _collect_sitemap_pdf_urls(
-                sitemap_url, timeout=per_request_timeout
+                sitemap_url, timeout=per_request_timeout,
+                **({"exclude_urls": exclude_urls} if exclude_urls else {}),
             )
             if pdf_urls:
                 break
@@ -549,7 +555,8 @@ def fetch_sitemap_pdfs(
         return 0
 
     compiled_pattern = compile_pdf_url_pattern(pdf_url_pattern)
-    pdf_urls = [u for u in pdf_urls if matches_pdf_url(u, compiled_pattern)]
+    pdf_urls = [u for u in pdf_urls if matches_pdf_url(u, compiled_pattern)
+                and not is_excluded(u, exclude_urls or ())]
     total = len(pdf_urls)
     limited = pdf_urls[:max_pdfs]
     if total > max_pdfs:
@@ -599,7 +606,8 @@ def fetch_sitemap_pdfs(
 
         try:
             req = Request(pdf_url, headers=_SPOT_CHECK_HEADERS)
-            with urlopen(req, timeout=per_request_timeout) as resp:  # noqa: S310
+            with (open_with_exclusions(req, per_request_timeout, exclude_urls)
+                  if exclude_urls else urlopen(req, timeout=per_request_timeout)) as resp:  # noqa: S310
                 data = resp.read()
             with open(full_path, "wb") as fh:
                 fh.write(data)
@@ -779,6 +787,7 @@ def fetch_duckduckgo_pdfs(
     timeout: int = 3600,
     discovered_urls_out: list | None = None,
     pdf_url_pattern: str = "",
+    exclude_urls: list | None = None,
 ) -> int:
     """Download PDFs discovered via DuckDuckGo site-scoped search results.
 
@@ -812,7 +821,8 @@ def fetch_duckduckgo_pdfs(
         discovered_urls_out.extend(pdf_urls)
 
     compiled_pattern = compile_pdf_url_pattern(pdf_url_pattern)
-    pdf_urls = [u for u in pdf_urls if matches_pdf_url(u, compiled_pattern)]
+    pdf_urls = [u for u in pdf_urls if matches_pdf_url(u, compiled_pattern)
+                and not is_excluded(u, exclude_urls or ())]
     total = len(pdf_urls)
     limited = pdf_urls[:max_pdfs]
     if total > max_pdfs:
@@ -861,7 +871,8 @@ def fetch_duckduckgo_pdfs(
 
         try:
             req = Request(pdf_url, headers=_SPOT_CHECK_HEADERS)
-            with urlopen(req, timeout=per_request_timeout) as resp:  # noqa: S310
+            with (open_with_exclusions(req, per_request_timeout, exclude_urls)
+                  if exclude_urls else urlopen(req, timeout=per_request_timeout)) as resp:  # noqa: S310
                 data = resp.read()
             with open(full_path, "wb") as fh:
                 fh.write(data)
@@ -897,6 +908,7 @@ def fetch_google_pdfs(
     timeout: int = 3600,
     discovered_urls_out: list | None = None,
     pdf_url_pattern: str = "",
+    exclude_urls: list | None = None,
 ) -> int:
     """Download PDFs discovered via Google site-scoped search results.
 
@@ -930,7 +942,8 @@ def fetch_google_pdfs(
         discovered_urls_out.extend(pdf_urls)
 
     compiled_pattern = compile_pdf_url_pattern(pdf_url_pattern)
-    pdf_urls = [u for u in pdf_urls if matches_pdf_url(u, compiled_pattern)]
+    pdf_urls = [u for u in pdf_urls if matches_pdf_url(u, compiled_pattern)
+                and not is_excluded(u, exclude_urls or ())]
     total = len(pdf_urls)
     limited = pdf_urls[:max_pdfs]
     if total > max_pdfs:
@@ -979,7 +992,8 @@ def fetch_google_pdfs(
 
         try:
             req = Request(pdf_url, headers=_SPOT_CHECK_HEADERS)
-            with urlopen(req, timeout=per_request_timeout) as resp:  # noqa: S310
+            with (open_with_exclusions(req, per_request_timeout, exclude_urls)
+                  if exclude_urls else urlopen(req, timeout=per_request_timeout)) as resp:  # noqa: S310
                 data = resp.read()
             with open(full_path, "wb") as fh:
                 fh.write(data)
@@ -1016,6 +1030,7 @@ def run_scrapy(
     max_pages: int = 2500,
     log_path: str = "scrapy.log",
     pdf_url_pattern: str = "",
+    exclude_urls: list | None = None,
 ) -> None:
     """Invoke Scrapy as a subprocess with an optional wall-clock timeout.
 
@@ -1039,6 +1054,8 @@ def run_scrapy(
         "-s", f"CLOSESPIDER_PAGECOUNT={max_pages}",
         "--logfile", log_path,
     ]
+    if exclude_urls:
+        cmd.extend(["-a", f"exclude_urls={json.dumps(exclude_urls)}"])
     if pdf_url_pattern:
         cmd.extend(["-a", f"pdf_url_pattern={pdf_url_pattern}"])
     print(f"Running: {' '.join(cmd)}")
@@ -1295,12 +1312,19 @@ def main() -> None:
         "--pdf-url-pattern", default="",
         help="Download URL template with {uuid} and {file} placeholders (optional)",
     )
+    parser.add_argument(
+        "--exclude-url", action="append", default=[],
+        help="URL prefix to skip for pages and downloads (repeat for multiple prefixes)",
+    )
     args = parser.parse_args()
     try:
         compile_pdf_url_pattern(args.pdf_url_pattern)
+        exclusions = normalize_exclusions(args.exclude_url)
     except ValueError as exc:
         parser.error(str(exc))
     pattern_args = {"pdf_url_pattern": args.pdf_url_pattern} if args.pdf_url_pattern else {}
+    if exclusions:
+        pattern_args["exclude_urls"] = exclusions
 
     # Ensure output and reports directories exist
     Path(args.output_dir).mkdir(parents=True, exist_ok=True)
@@ -1308,6 +1332,8 @@ def main() -> None:
 
     # Normalise the URL – prepend a protocol and probe variants when needed.
     url = normalize_url(args.url)
+    if is_excluded(url, exclusions):
+        parser.error("The seed URL is excluded; choose a seed outside the excluded prefixes")
 
     # Reject direct PDF links early – the spider crawls *websites* to discover
     # PDFs, so starting from a PDF file itself makes no sense and would result
@@ -1436,6 +1462,8 @@ def main() -> None:
             # PDFs, retry from progressively broader parent paths so we can
             # still return nearby/domain-level PDFs instead of an empty result.
             for broader_url in _broaden_seed_urls(url):
+                if is_excluded(broader_url, exclusions):
+                    continue
                 print(
                     "No PDFs found from the submitted URL scope. "
                     f"Retrying crawl with broader scope: {broader_url}"
@@ -1468,7 +1496,8 @@ def main() -> None:
                     )
                     break
 
-        if pages_crawled == 0:
+        # Unfiltered diagnostics could otherwise fetch an excluded redirect.
+        if pages_crawled == 0 and not exclusions:
             # Run a lightweight spot-check to diagnose why the crawl found
             # nothing and persist the results so the analysis workflow can
             # surface them in the issue comment.

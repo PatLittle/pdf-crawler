@@ -24,6 +24,7 @@ import os
 import itertools
 from scrapy.http import Request
 
+from crawl_exclusions import normalize_exclusions, is_excluded
 from url_patterns import compile_pdf_url_pattern, matches_pdf_url
 
 # Pool of modern browser User-Agent strings to rotate across requests.
@@ -73,6 +74,7 @@ USER_AGENTS = [
 class PdfA11ySpider(scrapy.Spider):
     name = "pdf_a11y_crawler"
     pdf_url_pattern = None
+    exclude_urls = ()
     custom_settings = {
         "DOWNLOAD_DELAY": 1,
         # Randomize the actual delay to between 0.5× and 1.5× the base
@@ -100,6 +102,7 @@ class PdfA11ySpider(scrapy.Spider):
         # handled explicitly in parse() via _is_allowed_domain().
         "DOWNLOADER_MIDDLEWARES": {
             "scrapy.downloadermiddlewares.offsite.OffsiteMiddleware": None,
+            "crawl_exclusions.ExcludeUrlsMiddleware": 50,
         },
     }
 
@@ -109,8 +112,11 @@ class PdfA11ySpider(scrapy.Spider):
         ".pdf",
     }
 
-    def __init__(self, url=None, output_dir="crawled_files", pdf_url_pattern="", *args, **kwargs):
+    def __init__(self, url=None, output_dir="crawled_files", pdf_url_pattern="", exclude_urls="[]", *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.exclude_urls = normalize_exclusions(
+            json.loads(exclude_urls) if isinstance(exclude_urls, str) else exclude_urls
+        )
         self.pdf_url_pattern = compile_pdf_url_pattern(pdf_url_pattern)
         self.url = url
         self.output_dir = output_dir
@@ -177,6 +183,8 @@ class PdfA11ySpider(scrapy.Spider):
         print(f"  ERROR: {url}: {failure.value}", flush=True)
 
     def parse(self, response):
+        if is_excluded(response.url, self.exclude_urls):
+            return
         if not isinstance(response, scrapy.http.response.html.HtmlResponse):
             # A link followed as a potential HTML page returned non-HTML content.
             # This happens on CMS sites (e.g. CivicPlus/CivicEngage) where PDF
@@ -220,6 +228,8 @@ class PdfA11ySpider(scrapy.Spider):
             path = re.sub(r"/+$", "", parsed_link.path)
             scheme = parsed_link.scheme
             full_link = response.urljoin(link)
+            if is_excluded(full_link, self.exclude_urls):
+                continue
 
             if scheme not in ("", "http", "https"):
                 continue
@@ -279,7 +289,9 @@ class PdfA11ySpider(scrapy.Spider):
             redirects = response.meta.get("redirect_urls", [])
             if redirects:
                 source_url = redirects[0]
-        if not matches_pdf_url(source_url, self.pdf_url_pattern):
+        if (is_excluded(source_url, self.exclude_urls)
+                or is_excluded(response.url, self.exclude_urls)
+                or not matches_pdf_url(source_url, self.pdf_url_pattern)):
             return
         # Use only the URL path component so that query-string parameters
         # (e.g. ?VersionId=abc123) do not end up embedded in the filename.

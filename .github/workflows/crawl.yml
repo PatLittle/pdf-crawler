@@ -140,6 +140,8 @@ jobs:
             PDF_URL_PATTERN=$(printf '%s\n' "$ISSUE_BODY" | sed -nE 's/^PDF URL pattern:[[:space:]]*(.*)/\1/p' | head -1 | tr -d '\r')
           fi
           echo "pdf_url_pattern=$PDF_URL_PATTERN" >> "$GITHUB_OUTPUT"
+          EXCLUSIONS_JSON=$(python scripts/crawl_exclusions.py)
+          echo "exclude_urls=$EXCLUSIONS_JSON" >> "$GITHUB_OUTPUT"
 
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             echo "url=$DISPATCH_URL"            >> "$GITHUB_OUTPUT"
@@ -422,8 +424,13 @@ jobs:
           CRAWL_MAX_PAGES: ${{ steps.params.outputs.max_pages }}
           CRAWL_MAX_PDFS: ${{ steps.params.outputs.max_pdfs }}
           CRAWL_NOTES: ${{ steps.params.outputs.notes }}
+          EXCLUDE_URLS_JSON: ${{ steps.params.outputs.exclude_urls }}
           PDF_URL_PATTERN: ${{ steps.params.outputs.pdf_url_pattern }}
         run: |
+          EXCLUDE_ARGS=()
+          while IFS= read -r EXCLUDED_URL; do
+            EXCLUDE_ARGS+=(--exclude-url "$EXCLUDED_URL")
+          done < <(python -c 'import json, os; print("\n".join(json.loads(os.environ["EXCLUDE_URLS_JSON"])))' | sed '/^$/d')
           NOTES_ARGS=()
           if [ -n "$CRAWL_NOTES" ]; then
             NOTES_ARGS=(--notes "$CRAWL_NOTES")
@@ -441,6 +448,7 @@ jobs:
             --timeout "$CRAWL_TIMEOUT" \
             --max-pages "$CRAWL_MAX_PAGES" \
             "${MAX_PDFS_ARGS[@]}" \
+            "${EXCLUDE_ARGS[@]}" \
             "${NOTES_ARGS[@]}"
 
       - name: Commit updated manifest

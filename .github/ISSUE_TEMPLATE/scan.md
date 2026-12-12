@@ -26,3 +26,13 @@ URL: <!-- e.g. https://example.com -->
 <!-- Limit the number of PDFs to analyse in one run (default: 200).
      Reduce this if the analysis times out. Close and reopen to retry. -->
 <!-- PDFs: 200 -->
+
+## Optional URL Exclusions
+
+<!-- Skip pages and PDF downloads whose URL starts with an excluded prefix.
+     Add one Exclude: line per full URL prefix. Matching is literal, not a wildcard.
+     A trailing slash limits a prefix to that folder and its contents.
+     Exclusions also block redirects and sitemap/search fallback downloads.
+     Remove the HTML comment markers to activate an example. -->
+<!-- Exclude: https://example.com/private/ -->
+<!-- Exclude: https://example.com/files/skip-this.pdf -->

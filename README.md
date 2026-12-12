@@ -417,6 +417,36 @@ pdf-crawler/
 
 ---
 
+## Excluding URLs from a scan
+
+In the **Scan Request** issue template, uncomment or add one `Exclude:` line
+per full URL prefix:
+
+```text
+Exclude: https://open.canada.ca/data/fr/
+Exclude: https://open.canada.ca/data/dataset/example/resource/example/download/skip.pdf
+```
+
+Matching pages and PDFs are skipped before requesting them. Exclusions also
+apply to redirect destinations and sitemap/search fallback downloads. HTML
+comments in the template are ignored, including multiline comments. The seed
+URL must remain outside the excluded prefixes. Close and reopen an existing
+scan issue after changing its exclusions to start a new crawl.
+
+Prefixes match literally: no wildcard syntax is needed. Hostnames are case
+insensitive; paths are case sensitive. A prefix ending in `/private/` skips
+that folder and everything below it; `/private` also matches `/private-notes`.
+Use a trailing slash when you want a folder boundary. Use a complete PDF URL
+to skip that file (including versions with query parameters).
+
+Locally, repeat the `--exclude-url` option:
+
+```bash
+python scripts/crawl.py --url https://example.com \
+  --exclude-url https://example.com/private/ \
+  --exclude-url https://example.com/files/skip.pdf
+```
+
 ## Filtering Open Canada PDF downloads
 
 Keep the seed URL as a page to crawl (for example, an Open Canada dataset page).
@@ -466,7 +496,7 @@ to have been applied to this repository:
 
 | LLM / tool | Provider | Used for |
 |------------|----------|----------|
-| Codex (GPT-6) | OpenAI | PDF download URL templates, stable redirect source URLs, and regression tests |
+| Codex (GPT-6) | OpenAI | PDF download URL templates, stable redirect source URLs, issue URL exclusions, and regression tests |
 | GitHub Copilot (GPT-4-class) | GitHub / OpenAI | Code suggestions, CI workflow improvements, PR support |
 | GPT-4-class models via Copilot Chat | GitHub / OpenAI | Content drafting, structural editing, documentation |
 | Claude (Anthropic) | Anthropic via GitHub Copilot Coding Agent | Automated issue resolution and code changes via the GitHub Copilot coding agent |

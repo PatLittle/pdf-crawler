@@ -32,6 +32,7 @@ from urllib.error import HTTPError, URLError
 sys.path.insert(0, str(Path(__file__).parent))
 
 from manifest import load_manifest, save_manifest, upsert_entry
+from url_patterns import compile_pdf_url_pattern, matches_pdf_url
 
 # Ordered list of protocol prefixes to probe when a bare domain is supplied.
 _URL_PREFIXES = [
@@ -495,6 +496,7 @@ def fetch_sitemap_pdfs(
     output_dir: str,
     max_pdfs: int,
     timeout: int = 3600,
+    pdf_url_pattern: str = "",
 ) -> int:
     """Download PDFs listed in the site's sitemap.xml.
 
@@ -510,6 +512,7 @@ def fetch_sitemap_pdfs(
             output directory).
         output_dir: Directory where downloaded files are saved.
         max_pdfs: Maximum number of PDFs to download.
+        pdf_url_pattern: Optional stable download URL template.
         timeout: Upper bound (in seconds) used to derive the per-request HTTP
             timeout: each individual HTTP request is capped at
             ``min(timeout, 60)`` seconds.  There is no enforced wall-clock
@@ -545,6 +548,8 @@ def fetch_sitemap_pdfs(
         print("  No PDFs found in sitemap.")
         return 0
 
+    compiled_pattern = compile_pdf_url_pattern(pdf_url_pattern)
+    pdf_urls = [u for u in pdf_urls if matches_pdf_url(u, compiled_pattern)]
     total = len(pdf_urls)
     limited = pdf_urls[:max_pdfs]
     if total > max_pdfs:
@@ -773,6 +778,7 @@ def fetch_duckduckgo_pdfs(
     max_pdfs: int,
     timeout: int = 3600,
     discovered_urls_out: list | None = None,
+    pdf_url_pattern: str = "",
 ) -> int:
     """Download PDFs discovered via DuckDuckGo site-scoped search results.
 
@@ -780,6 +786,7 @@ def fetch_duckduckgo_pdfs(
         url: Seed URL of the site to search for PDFs.
         output_dir: Directory where downloaded files are saved.
         max_pdfs: Maximum number of PDFs to download.
+        pdf_url_pattern: Optional stable download URL template.
         timeout: Upper bound (in seconds) on individual HTTP request time.
         discovered_urls_out: Optional list to extend with every PDF URL
             discovered in search results, regardless of whether the download
@@ -804,6 +811,8 @@ def fetch_duckduckgo_pdfs(
     if discovered_urls_out is not None:
         discovered_urls_out.extend(pdf_urls)
 
+    compiled_pattern = compile_pdf_url_pattern(pdf_url_pattern)
+    pdf_urls = [u for u in pdf_urls if matches_pdf_url(u, compiled_pattern)]
     total = len(pdf_urls)
     limited = pdf_urls[:max_pdfs]
     if total > max_pdfs:
@@ -887,6 +896,7 @@ def fetch_google_pdfs(
     max_pdfs: int,
     timeout: int = 3600,
     discovered_urls_out: list | None = None,
+    pdf_url_pattern: str = "",
 ) -> int:
     """Download PDFs discovered via Google site-scoped search results.
 
@@ -894,6 +904,7 @@ def fetch_google_pdfs(
         url: Seed URL of the site to search for PDFs.
         output_dir: Directory where downloaded files are saved.
         max_pdfs: Maximum number of PDFs to download.
+        pdf_url_pattern: Optional stable download URL template.
         timeout: Upper bound (in seconds) on individual HTTP request time.
         discovered_urls_out: Optional list to extend with every PDF URL
             discovered in search results, regardless of whether the download
@@ -918,6 +929,8 @@ def fetch_google_pdfs(
     if discovered_urls_out is not None:
         discovered_urls_out.extend(pdf_urls)
 
+    compiled_pattern = compile_pdf_url_pattern(pdf_url_pattern)
+    pdf_urls = [u for u in pdf_urls if matches_pdf_url(u, compiled_pattern)]
     total = len(pdf_urls)
     limited = pdf_urls[:max_pdfs]
     if total > max_pdfs:
@@ -1002,6 +1015,7 @@ def run_scrapy(
     spider_path: str,
     max_pages: int = 2500,
     log_path: str = "scrapy.log",
+    pdf_url_pattern: str = "",
 ) -> None:
     """Invoke Scrapy as a subprocess with an optional wall-clock timeout.
 
@@ -1013,6 +1027,7 @@ def run_scrapy(
         max_pages: Maximum number of pages (URLs) to crawl before stopping.
             Passed to Scrapy via the ``CLOSESPIDER_PAGECOUNT`` setting.
             Defaults to 2500.
+        pdf_url_pattern: Optional stable download URL template.
         log_path: Path to write the Scrapy log file.  Defaults to
             ``scrapy.log`` in the current working directory.
     """
@@ -1024,6 +1039,8 @@ def run_scrapy(
         "-s", f"CLOSESPIDER_PAGECOUNT={max_pages}",
         "--logfile", log_path,
     ]
+    if pdf_url_pattern:
+        cmd.extend(["-a", f"pdf_url_pattern={pdf_url_pattern}"])
     print(f"Running: {' '.join(cmd)}")
     failed = False
     try:
@@ -1274,7 +1291,16 @@ def main() -> None:
             "in the manifest (default: original)."
         ),
     )
+    parser.add_argument(
+        "--pdf-url-pattern", default="",
+        help="Download URL template with {uuid} and {file} placeholders (optional)",
+    )
     args = parser.parse_args()
+    try:
+        compile_pdf_url_pattern(args.pdf_url_pattern)
+    except ValueError as exc:
+        parser.error(str(exc))
+    pattern_args = {"pdf_url_pattern": args.pdf_url_pattern} if args.pdf_url_pattern else {}
 
     # Ensure output and reports directories exist
     Path(args.output_dir).mkdir(parents=True, exist_ok=True)
@@ -1301,7 +1327,7 @@ def main() -> None:
         print(f"Skipping crawl for {url} – updating manifest from existing files only.")
     else:
         print(f"Crawling {url} (timeout: {args.timeout}s, max pages: {args.max_pages})…")
-        run_scrapy(url, args.output_dir, args.timeout, args.spider, args.max_pages, log_path)
+        run_scrapy(url, args.output_dir, args.timeout, args.spider, args.max_pages, log_path, **pattern_args)
 
     print("Updating manifest…")
     update_manifest(
@@ -1345,7 +1371,7 @@ def main() -> None:
                 "Checking sitemap.xml for PDF links…"
             )
             sitemap_fetched = fetch_sitemap_pdfs(
-                url, args.output_dir, args.max_pdfs, args.timeout
+                url, args.output_dir, args.max_pdfs, args.timeout, **pattern_args
             )
             if sitemap_fetched > 0:
                 print(
@@ -1367,7 +1393,7 @@ def main() -> None:
                 )
                 duckduckgo_fetched = fetch_duckduckgo_pdfs(
                     url, args.output_dir, args.max_pdfs, args.timeout,
-                    discovered_urls_out=_search_discovered,
+                    discovered_urls_out=_search_discovered, **pattern_args,
                 )
                 if duckduckgo_fetched > 0:
                     print(
@@ -1389,7 +1415,7 @@ def main() -> None:
                     )
                     google_fetched = fetch_google_pdfs(
                         url, args.output_dir, args.max_pdfs, args.timeout,
-                        discovered_urls_out=_search_discovered,
+                        discovered_urls_out=_search_discovered, **pattern_args,
                     )
                     if google_fetched > 0:
                         print(
@@ -1421,6 +1447,7 @@ def main() -> None:
                     args.spider,
                     args.max_pages,
                     log_path,
+                    **pattern_args,
                 )
                 update_manifest(
                     broader_url,

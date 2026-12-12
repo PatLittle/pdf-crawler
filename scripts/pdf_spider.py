@@ -24,6 +24,8 @@ import os
 import itertools
 from scrapy.http import Request
 
+from url_patterns import compile_pdf_url_pattern, matches_pdf_url
+
 # Pool of modern browser User-Agent strings to rotate across requests.
 # Rotating across different browsers (Chrome, Firefox, Edge, Safari) and
 # platforms (Windows, macOS) reduces the chance of being fingerprinted or
@@ -70,6 +72,7 @@ USER_AGENTS = [
 
 class PdfA11ySpider(scrapy.Spider):
     name = "pdf_a11y_crawler"
+    pdf_url_pattern = None
     custom_settings = {
         "DOWNLOAD_DELAY": 1,
         # Randomize the actual delay to between 0.5× and 1.5× the base
@@ -106,8 +109,9 @@ class PdfA11ySpider(scrapy.Spider):
         ".pdf",
     }
 
-    def __init__(self, url=None, output_dir="crawled_files", *args, **kwargs):
+    def __init__(self, url=None, output_dir="crawled_files", pdf_url_pattern="", *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.pdf_url_pattern = compile_pdf_url_pattern(pdf_url_pattern)
         self.url = url
         self.output_dir = output_dir
         self.parsed_url = urllib.parse.urlparse(url)
@@ -221,6 +225,8 @@ class PdfA11ySpider(scrapy.Spider):
                 continue
 
             if self._has_download_extension(path):
+                if not matches_pdf_url(full_link, self.pdf_url_pattern):
+                    continue
                 self.logger.info("Downloading: %s", full_link)
                 print(f"  Found for download: {full_link}", flush=True)
                 yield Request(
@@ -266,11 +272,24 @@ class PdfA11ySpider(scrapy.Spider):
                     )
 
     def save_pdf(self, response, referer="", link_text=""):
+        # Scrapy follows redirects across storage domains. Keep the stable
+        # source URL for matching, filenames and reports, never an expiring SAS URL.
+        source_url = response.url
+        if isinstance(response.request, Request):
+            redirects = response.meta.get("redirect_urls", [])
+            if redirects:
+                source_url = redirects[0]
+        if not matches_pdf_url(source_url, self.pdf_url_pattern):
+            return
         # Use only the URL path component so that query-string parameters
         # (e.g. ?VersionId=abc123) do not end up embedded in the filename.
         # Characters such as '?' are rejected by GitHub Actions artifact upload
         # and are invalid on several file systems (Windows, NTFS).
-        url_path = urllib.parse.urlparse(response.url).path
+        source_path = urllib.parse.urlparse(source_url).path
+        # Keep existing naming for extensionless/CMS URLs that redirect to a
+        # named PDF; explicit PDF links use their stable source filename.
+        url_path = (source_path if self._has_download_extension(source_path)
+                    else urllib.parse.urlparse(response.url).path)
         # Strip trailing slashes before extracting the last path segment so
         # that URLs like /DocumentCenter/View/1234/ use "1234" as the base
         # rather than an empty string.
@@ -280,7 +299,7 @@ class PdfA11ySpider(scrapy.Spider):
         else:
             # Root path ("/") or empty path: derive a stable name from the URL
             # to avoid all such PDFs colliding under the same filename.
-            raw_path = "doc-" + hashlib.md5(response.url.encode()).hexdigest()[:8]
+            raw_path = "doc-" + hashlib.md5(source_url.encode()).hexdigest()[:8]
         basename, ext = os.path.splitext(os.path.basename(raw_path))
         # When the URL has no file extension (common on CMS-generated PDF
         # links such as /DocumentCenter/View/1234/), default to .pdf so the
@@ -301,7 +320,7 @@ class PdfA11ySpider(scrapy.Spider):
             fh.write(response.body)
         # Record the original download URL in memory; the map is persisted to
         # _url_map.json when the spider closes (see `closed()`).
-        self._url_maps.setdefault(save_dir, {})[filename] = response.url
+        self._url_maps.setdefault(save_dir, {})[filename] = source_url
         self._referer_maps.setdefault(save_dir, {})[filename] = referer
         # Record the anchor text of the link that pointed to this PDF.
         self._anchor_maps.setdefault(save_dir, {})[filename] = link_text

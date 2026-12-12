@@ -7,6 +7,11 @@ on:
         description: "Full URL of the site to crawl (e.g. https://example.com)"
         required: true
         type: string
+      pdf_url_pattern:
+        description: "Optional download URL template using {uuid} and {file}"
+        required: false
+        default: ""
+        type: string
       timeout:
         description: "Maximum crawl time in seconds (default: 3600)"
         required: false
@@ -71,6 +76,7 @@ jobs:
         # avoid shell-injection from untrusted issue title / body content.
         env:
           EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_PDF_URL_PATTERN: ${{ github.event.inputs.pdf_url_pattern }}
           DISPATCH_URL: ${{ github.event.inputs.site_url }}
           DISPATCH_TIMEOUT: ${{ github.event.inputs.timeout }}
           DISPATCH_MAX_PAGES: ${{ github.event.inputs.max_pages }}
@@ -127,6 +133,13 @@ jobs:
             # No variant responded – return https:// and let the crawler handle it.
             echo "https://${domain}"
           }
+
+          # Keep the optional URL template on one line in GITHUB_OUTPUT.
+          PDF_URL_PATTERN=$(printf '%s' "$DISPATCH_PDF_URL_PATTERN" | tr -d '\r\n')
+          if [ "$EVENT_NAME" = "issues" ]; then
+            PDF_URL_PATTERN=$(printf '%s\n' "$ISSUE_BODY" | sed -nE 's/^PDF URL pattern:[[:space:]]*(.*)/\1/p' | head -1 | tr -d '\r')
+          fi
+          echo "pdf_url_pattern=$PDF_URL_PATTERN" >> "$GITHUB_OUTPUT"
 
           if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             echo "url=$DISPATCH_URL"            >> "$GITHUB_OUTPUT"
@@ -409,6 +422,7 @@ jobs:
           CRAWL_MAX_PAGES: ${{ steps.params.outputs.max_pages }}
           CRAWL_MAX_PDFS: ${{ steps.params.outputs.max_pdfs }}
           CRAWL_NOTES: ${{ steps.params.outputs.notes }}
+          PDF_URL_PATTERN: ${{ steps.params.outputs.pdf_url_pattern }}
         run: |
           NOTES_ARGS=()
           if [ -n "$CRAWL_NOTES" ]; then
@@ -420,6 +434,7 @@ jobs:
           fi
           python scripts/crawl.py \
             --url "$CRAWL_URL" \
+            --pdf-url-pattern "$PDF_URL_PATTERN" \
             --manifest reports/manifest.yaml \
             --output-dir crawled_files \
             --report-dir reports \

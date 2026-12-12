@@ -417,6 +417,42 @@ pdf-crawler/
 
 ---
 
+## Filtering Open Canada PDF downloads
+
+Keep the seed URL as a page to crawl (for example, an Open Canada dataset page).
+Set the optional **pdf_url_pattern** input in the **1 - Crawl Site for PDFs**
+workflow to:
+
+```text
+https://open.canada.ca/data/dataset/{uuid}/resource/{uuid}/download/{file}.pdf
+```
+
+For issue-triggered scans, include this single line in the issue body:
+
+```text
+PDF URL pattern: https://open.canada.ca/data/dataset/{uuid}/resource/{uuid}/download/{file}.pdf
+```
+
+Or run locally:
+
+```bash
+python scripts/crawl.py --url https://open.canada.ca/data/en/dataset/e6406c06-67e2-4e5f-b9a9-963791de3185 \
+  --pdf-url-pattern 'https://open.canada.ca/data/dataset/{uuid}/resource/{uuid}/download/{file}.pdf'
+```
+
+`{uuid}` matches a UUID and `{file}` matches a nonempty filename within one
+path segment. Literal text must match; matching is case insensitive and ignores
+query strings and fragments. Omit the pattern to download all discovered PDFs.
+The pattern filters downloads in the spider, sitemap and search fallbacks;
+it does not restrict navigation between pages. URLs must be discovered from
+links or fallbacks: the template does not enumerate dataset or resource UUIDs.
+
+Matching download links follow HTTP redirects, including redirects to Azure
+Blob Storage with signed query strings. Reports retain the original stable
+download URL so links continue to work after the temporary storage token expires.
+The example pattern matches the unlocalized `/data/dataset/` path; use
+`/data/en/dataset/` or `/data/fr/dataset/` in the pattern if your links use those paths.
+
 ## AI Disclosure
 
 This section documents all AI tools used in this project.  Transparency about
@@ -430,6 +466,7 @@ to have been applied to this repository:
 
 | LLM / tool | Provider | Used for |
 |------------|----------|----------|
+| Codex (GPT-6) | OpenAI | PDF download URL templates, stable redirect source URLs, and regression tests |
 | GitHub Copilot (GPT-4-class) | GitHub / OpenAI | Code suggestions, CI workflow improvements, PR support |
 | GPT-4-class models via Copilot Chat | GitHub / OpenAI | Content drafting, structural editing, documentation |
 | Claude (Anthropic) | Anthropic via GitHub Copilot Coding Agent | Automated issue resolution and code changes via the GitHub Copilot coding agent |

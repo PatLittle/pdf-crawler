@@ -1,6 +1,6 @@
 {
   "summary": {
-    "generated_at": "2026-12-12T05:38:22.659107+00:00",
+    "generated_at": "2026-12-12T05:53:28.716799+00:00",
     "total_files": 2,
     "analysed": 2,
     "pending": 0,
@@ -16,7 +16,7 @@
     "engines": {
       "original": 2
     },
-    "pages_crawled": 92
+    "pages_crawled": 148
   },
   "comparison": {
     "comparable_files": 0,

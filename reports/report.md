@@ -1,12 +1,12 @@
 # PDF Accessibility Scan Report
 
-Generated: 2026-12-12T03:32:33.337048+00:00
+Generated: 2026-12-12T03:53:30.512905+00:00
 
 ## Summary
 
 | Metric | Count |
 |--------|-------|
-| URLs crawled | 218 |
+| URLs crawled | 157 |
 | Total files tracked | 0 |
 | Analysed | 0 |
 | Pending analysis | 0 |

@@ -4,7 +4,7 @@
     "site": "open.canada.ca",
     "crawl_url": "https://open.canada.ca/data/en/dataset",
     "run_url": "https://github.com/PatLittle/pdf-crawler/actions/runs/48905162673",
-    "issue_url": "",
+    "issue_url": "https://github.com/PatLittle/pdf-crawler/issues/3#issuecomment-7639936906",
     "archive_file": "2026-12-12_00-23-48-773_open.canada.ca.html",
     "total": 0,
     "analysed": 0,

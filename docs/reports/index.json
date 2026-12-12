@@ -1,5 +1,24 @@
 [
   {
+    "date": "2026-12-12T01:40:49.494693+00:00",
+    "site": "search.open.canada.ca",
+    "crawl_url": "https://search.open.canada.ca/data/?resource_format=PDF%7CPDF%2FA-1%7CGeoPDF%7CPDF%2FUA%7CPDF%2FA-2",
+    "run_url": "https://github.com/PatLittle/pdf-crawler/actions/runs/48914202210",
+    "issue_url": "",
+    "archive_file": "2026-12-12_01-40-49-494_search.open.canada.ca.html",
+    "total": 0,
+    "analysed": 0,
+    "accessible": 0,
+    "analysis_engines": [
+      "original"
+    ],
+    "verapdf": false,
+    "vp_checked_files": 0,
+    "vp_pass_files": 0,
+    "vp_fail_files": 0,
+    "vp_error_files": 0
+  },
+  {
     "date": "2026-12-12T00:23:48.773540+00:00",
     "site": "open.canada.ca",
     "crawl_url": "https://open.canada.ca/data/en/dataset",
